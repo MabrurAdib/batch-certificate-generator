@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>CertForge — Batch Certificate Studio</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Alex+Brush&family=Cinzel:wght@600;700&family=Great+Vibes&family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,700;1,500&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./style.css" />
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-badge">🎓</span>
+        <div>
+          <h1>CertForge Studio</h1>
+          <span class="brand-sub">Offline Batch Certificate &amp; ZIP Generator</span>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="themeToggleBtn" class="icon-btn" title="Toggle Dark / Light Theme" aria-label="Toggle Theme">☀️</button>
+        <button type="button" id="backupModalBtn" class="icon-btn" title="Backup / Restore All Templates & Data" aria-label="Backup">💾</button>
+      </div>
+    </div>
+
+    <nav class="main-tabs" role="tablist">
+      <button type="button" class="main-tab active" data-tab="templates">
+        1. Templates <span class="badge" id="templatesCountBadge">0</span>
+      </button>
+      <button type="button" class="main-tab" data-tab="participants">
+        2. Participants <span class="badge" id="participantsCountBadge">0</span>
+      </button>
+      <button type="button" class="main-tab" data-tab="generate">
+        3. Certificate Studio
+      </button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- =========================================================
+         TAB 1: UPLOAD & MANAGE CERTIFICATE TEMPLATES + CUSTOM FONTS
+         ========================================================= -->
+    <section id="tab-templates" class="tab-panel active">
+      <div class="card mb-12">
+        <div class="panel-head">
+          <div>
+            <h2>Upload Editable Certificate Template</h2>
+            <p class="muted">Upload a high-res certificate background (<strong>PNG, JPG, WebP</strong>) or vector <strong>SVG</strong> (auto-extracts existing text layers!). If your image already has a sample name printed on it, you can cover it cleanly with our <strong>Erase / Patch Zone</strong> tool in Tab 3.</p>
+          </div>
+          <div class="btn-row">
+            <label class="btn-primary file-btn">
+              📤 Upload Template
+              <input type="file" id="templateUploadInput" accept="image/png,image/jpeg,image/webp,image/svg+xml,.svg" hidden />
+            </label>
+            <label class="btn-secondary file-btn" title="Upload .ttf, .otf, or .woff font">
+              🔤 Add Custom Font
+              <input type="file" id="fontUploadInput" accept=".ttf,.otf,.woff,.woff2" hidden />
+            </label>
+          </div>
+        </div>
+
+        <div id="customFontsBar" class="fonts-bar mt-10 hidden"></div>
+      </div>
+
+      <div id="templatesGrid" class="templates-grid"></div>
+
+      <div id="templatesEmpty" class="empty-state">
+        <div class="empty-icon">📜</div>
+        <h3>No Certificate Templates Yet</h3>
+        <p class="muted">Tap <strong>Upload Template</strong> above to add your PNG, JPG, or SVG certificate design.</p>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         TAB 2: IMPORT EXCEL PARTICIPANTS & DYNAMIC $VARIABLES
+         ========================================================= -->
+    <section id="tab-participants" class="tab-panel">
+      <div class="card mb-12">
+        <div class="panel-head">
+          <div>
+            <h2>Participant Roster &amp; Dynamic Variables</h2>
+            <p class="muted">Import an Excel (<code>.xlsx</code>, <code>.xls</code>) or <code>.csv</code> file. Every column automatically becomes a reusable variable (spaces replaced with <code>_</code>, e.g. <code>$id</code>, <code>$name</code>, <code>$uni_name</code>).</p>
+          </div>
+          <div class="btn-row">
+            <label class="btn-primary file-btn">
+              📥 Import Excel / CSV
+              <input type="file" id="participantExcelInput" accept=".xlsx,.xls,.csv" hidden />
+            </label>
+            <button type="button" id="loadSampleRosterBtn" class="btn-secondary btn-sm">Load Sample Data</button>
+            <button type="button" id="clearRosterBtn" class="btn-danger-soft btn-sm">Clear</button>
+          </div>
+        </div>
+
+        <div id="variablesBox" class="variables-panel mt-12 hidden">
+          <div class="var-panel-top">
+            <span class="section-label">Generated Column Variables (Tap to copy):</span>
+            <span class="muted" id="rosterSummaryMeta">0 rows</span>
+          </div>
+          <div id="variableChipsList" class="variable-chips"></div>
+        </div>
+
+        <div id="rosterFilterRow" class="mt-12 hidden">
+          <input type="search" id="participantSearchInput" class="text-input" placeholder="Search participants by any column value..." autocomplete="off" />
+        </div>
+
+        <div id="participantsTableWrap" class="table-wrap mt-10 hidden">
+          <table class="data-table" id="participantsTable">
+            <thead id="participantsTableHead"></thead>
+            <tbody id="participantsTableBody"></tbody>
+          </table>
+        </div>
+
+        <div id="participantsEmpty" class="empty-state">
+          <div class="empty-icon">📊</div>
+          <h3>No Participant List Imported</h3>
+          <p class="muted">Import an Excel sheet with columns like <strong>ID</strong>, <strong>Name</strong>, <strong>Uni Name</strong>, or <strong>Role</strong> to generate dynamic <code>$variables</code>.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         TAB 3: CERTIFICATE STUDIO (PLAIN FORM + CANVAS + PREVIEW + ZIP)
+         ========================================================= -->
+    <section id="tab-generate" class="tab-panel">
+      <!-- Top Selector Bar -->
+      <div class="card mb-12">
+        <div class="studio-top-grid">
+          <div class="field-group">
+            <label for="studioTemplateSelect">Active Certificate Template</label>
+            <select id="studioTemplateSelect" class="text-input"></select>
+          </div>
+
+          <div class="field-group">
+            <label for="previewParticipantSelect">Preview Participant</label>
+            <div class="inline-flex-row">
+              <select id="previewParticipantSelect" class="text-input flex-1"></select>
+              <button type="button" id="pickLongestNameBtn" class="btn-secondary btn-sm" title="Select participant with longest name to check fit">Longest Name</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="studio-toolbar mt-10">
+          <div class="btn-row">
+            <button type="button" id="addTextFieldBtn" class="btn-primary btn-sm">+ Add Text / Variable Field</button>
+            <button type="button" id="addPatchZoneBtn" class="btn-secondary btn-sm" title="Cover an existing printed name on a JPG/PNG certificate">🩹 + Add Cover Patch</button>
+          </div>
+          <div class="btn-row">
+            <button type="button" id="openFullPreviewBtn" class="btn-secondary btn-sm">👁️ Full Single Preview</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="studioEmptyGuard" class="empty-state card hidden">
+        <h3>Select or Upload a Template First</h3>
+        <p class="muted">Upload a certificate in <strong>Tab 1 (Templates)</strong> and import participants in <strong>Tab 2 (Participants)</strong> to start generating.</p>
+      </div>
+
+      <!-- Main Studio Workspace: Live Visual Canvas + Plain Form Editor -->
+      <div id="studioWorkspace" class="studio-workspace hidden">
+        <!-- LEFT / TOP: INTERACTIVE VISUAL CANVAS -->
+        <div class="card canvas-panel">
+          <div class="panel-head mb-8">
+            <div>
+              <h3>Live Certificate Canvas</h3>
+              <p class="muted">Drag fields directly on the certificate, or use the Plain Form controls to fine-tune.</p>
+            </div>
+            <span class="dim-pill" id="canvasDimensionsPill">—</span>
+          </div>
+
+          <div class="canvas-stage" id="canvasStage">
+            <canvas id="certPreviewCanvas"></canvas>
+            <div id="canvasOverlayLayer" class="canvas-overlay-layer"></div>
+          </div>
+
+          <div id="activeVariablesHelper" class="mini-var-bar mt-10"></div>
+        </div>
+
+        <!-- RIGHT / BOTTOM: PLAIN FORM EDITOR & BATCH EXPORT -->
+        <div class="editor-column">
+          <!-- Plain Form Text & Patch Blocks -->
+          <div class="card mb-12">
+            <div class="panel-head mb-8">
+              <div>
+                <h3>Plain Text &amp; Variable Form</h3>
+                <p class="muted">Edit texts in place and insert variables like <code>$name</code>, <code>$id</code>, <code>$uni_name</code>.</p>
+              </div>
+            </div>
+
+            <div id="fieldsFormList" class="fields-form-list"></div>
+          </div>
+
+          <!-- Batch Export Settings -->
+          <div class="card">
+            <h3>Batch Export Settings</h3>
+            <p class="muted mb-10">Generates one renamed file per participant and packs them all into a single ZIP archive.</p>
+
+            <div class="stack-form">
+              <div class="field-group">
+                <label for="filenamePatternInput">Output File Naming Pattern</label>
+                <input type="text" id="filenamePatternInput" class="text-input" value="$id_$name" placeholder="e.g. $id_$name" />
+                <span class="muted" id="filenameSamplePreview">Sample output: <code>N243051_MD._Mabrur_Hossain.pdf</code></span>
+              </div>
+
+              <div class="two-col-grid mt-8">
+                <div class="field-group">
+                  <label for="outputFormatSelect">File Format</label>
+                  <select id="outputFormatSelect" class="text-input">
+                    <option value="pdf">PDF Document (.pdf)</option>
+                    <option value="png">PNG Image (.png)</option>
+                    <option value="jpg">JPG Image (.jpg)</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label for="zipArchiveNameInput">ZIP File Name</label>
+                  <input type="text" id="zipArchiveNameInput" class="text-input" value="Event_Certificates" placeholder="Event_Certificates" />
+                </div>
+              </div>
+
+              <div id="batchProgressWrap" class="progress-box hidden mt-10">
+                <div class="progress-top">
+                  <span id="batchProgressLabel">Generating 0 / 0...</span>
+                  <span id="batchProgressPercent">0%</span>
+                </div>
+                <div class="progress-track">
+                  <div id="batchProgressFill" class="progress-fill" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <div class="btn-row mt-12">
+                <button type="button" id="previewBeforeBatchBtn" class="btn-secondary flex-1">👁️ Preview Single</button>
+                <button type="button" id="generateBatchZipBtn" class="btn-success flex-1">⚡ Generate Batch ZIP</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL: SINGLE CERTIFICATE APPROVAL PREVIEW -->
+  <div id="singlePreviewModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="singlePreviewModal"></div>
+    <div class="modal-card preview-modal-card">
+      <div class="modal-top">
+        <div>
+          <h3>Single Certificate Preview</h3>
+          <p class="muted" id="modalPreviewCaption">Inspect placement, font style, and alignment before generating the full batch.</p>
+        </div>
+        <button type="button" class="close-btn" data-close-modal="singlePreviewModal">✕</button>
+      </div>
+
+      <div class="modal-preview-controls">
+        <select id="modalPreviewParticipantSelect" class="text-input flex-1"></select>
+        <button type="button" id="downloadSingleSampleBtn" class="btn-secondary btn-sm">⬇️ Download This Sample</button>
+      </div>
+
+      <div class="modal-canvas-wrap">
+        <img id="modalPreviewImage" alt="Rendered Certificate Preview" />
+      </div>
+
+      <div class="modal-footer">
+        <button type="button" class="btn-secondary" data-close-modal="singlePreviewModal">Back to Edit</button>
+        <button type="button" id="approveAndGenerateBatchBtn" class="btn-success">✓ Approve &amp; Generate All ZIP</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: RENAME TEMPLATE -->
+  <div id="renameTemplateModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="renameTemplateModal"></div>
+    <div class="modal-card small-modal">
+      <div class="modal-top">
+        <h3>Rename Certificate Template</h3>
+        <button type="button" class="close-btn" data-close-modal="renameTemplateModal">✕</button>
+      </div>
+      <form id="renameTemplateForm" class="stack-form">
+        <label for="renameTemplateInput">Template Name</label>
+        <input type="text" id="renameTemplateInput" class="text-input" required />
+        <div class="modal-footer mt-12">
+          <button type="button" class="btn-secondary" data-close-modal="renameTemplateModal">Cancel</button>
+          <button type="submit" class="btn-primary">Save Name</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BACKUP & RESTORE -->
+  <div id="backupModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" data-close-modal="backupModal"></div>
+    <div class="modal-card small-modal">
+      <div class="modal-top">
+        <h3>Backup &amp; Safe Migration</h3>
+        <button type="button" class="close-btn" data-close-modal="backupModal">✕</button>
+      </div>
+      <p class="muted">Export all certificate templates, field layouts, custom fonts, and participant rosters into a single portable <code>.json</code> file—or restore from a previous backup.</p>
+      <div class="btn-row mt-12">
+        <button type="button" id="exportFullBackupBtn" class="btn-primary flex-1">⬇️ Export Full JSON</button>
+        <label class="btn-secondary file-btn flex-1">
+          ⬆️ Import JSON
+          <input type="file" id="importFullBackupInput" accept=".json" hidden />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
